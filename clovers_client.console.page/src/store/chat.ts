@@ -2,7 +2,7 @@
  * chat.ts —— 消息流、未读、草稿摘要。
  *
  * 数据流：
- *   WebSocket -> bridge.ts -> chatStore.ingest()
+ *   WebSocket -> bridge.ts -> handleUserMessage() / handleFileMessage()
  *                              ├─ 更新内存 feed（React 立即重渲染）
  *                              ├─ 写 IndexedDB（historyStore）
  *                              ├─ 更新未读计数 / 列表摘要
@@ -16,7 +16,7 @@
  *   1. send() 立刻在列表末尾插入一条 status='sending' 的本地记录，
  *      并生成一个 echo 标记（随机字符串）随消息一起发给服务端；
  *   2. 服务端把这条消息广播回来时会带上同一个 echo；
- *   3. ingest() 发现 echo 能在 pending 表里对上号，就删掉本地占位记录、
+ *   3. 接收入口发现 echo 能在 pending 表里对上号，就删掉本地占位记录、
  *      换成服务端那条（拿到真正的 messageId），'sending' 标记随之消失；
  *   4. 万一服务端不支持 echo，超时后也会把状态拨回 'sent'（但保留映射，
  *      以便迟到很久的回显仍然不会造成重复气泡）。
@@ -37,6 +37,7 @@ import { currentGroup, currentUser, useSession } from './session';
 import { toast } from './ui';
 import { uid } from '@/lib/id';
 import { summarize } from '@/lib/format';
+import { messagePreview } from '@/lib/message';
 import { useSettings } from './settings';
 
 export interface GroupSummary {
@@ -188,26 +189,22 @@ function mergeFeed(persisted: FeedItem[], live: FeedItem[]): FeedItem[] {
 }
 
 function summarizeItem(item: FeedItem): string {
-    switch (item.kind) {
-        case 'system':
-            return summarize(item.text)
-        case 'user':
-            return summarize(item.text || (item.images.length ? '[图片]' : ''));
-        case 'file':
-            return `[文件](${item.url})`
-    }
+    return messagePreview(item);
 }
 function findPendingByContent(
     state: ChatState,
     record: UserFeedItem,
 ): { entry: PendingEntry; echo: string } | null {
+    if (record.kind !== 'user') return null;
     const candidates: { entry: PendingEntry; echo: string; time: number }[] = [];
     for (const [echo, entry] of Object.entries(state.pending)) {
         if (entry.groupId !== record.groupId) continue;
         const local = (state.feeds[entry.groupId] ?? []).find(
-            (item): item is UserFeedItem => item.kind === 'user' && item.id === entry.localId,
+            (item): item is Extract<FeedItem, { kind: 'user' }> => item.kind === 'user' && item.id === entry.localId,
         );
-        if (!local) continue;
+        if (!local || local.senderId !== record.senderId || local.text !== record.text ||
+            local.reply !== record.reply || JSON.stringify(local.images) !== JSON.stringify(record.images) ||
+            JSON.stringify(local.at) !== JSON.stringify(record.at)) continue;
         candidates.push({ entry, echo, time: local.time });
     }
 
@@ -216,86 +213,8 @@ function findPendingByContent(
     return { entry: candidates[0].entry, echo: candidates[0].echo };
 }
 
-export const useChat = create<ChatState>((set, get) => ({
-    feeds: {},
-    loading: {},
-    loaded: {},
-    unread: {},
-    summaries: {},
-    unreadAnchor: {},
-    pending: {},
-    quotes: {},
-
-    ensureLoaded: async (groupId) => {
-        if (get().loaded[groupId] || get().loading[groupId]) return;
-        set((s) => ({ loading: { ...s.loading, [groupId]: true } }));
-
-        // 旧版 HTML 快照先迁移成结构化消息（只做一次）
-        const items = await historyStore.load(groupId);
-
-        set((s) => {
-            // 关键：与读盘期间已经到达的实时消息合并，而不是直接覆盖
-            const feed = mergeFeed(items, s.feeds[groupId] ?? []);
-            const summaries = { ...s.summaries };
-            const last = feed.at(-1);
-            if (last) {
-                summaries[groupId] = {
-                    text: summarizeItem(last),
-                    time: last.time,
-                    senderName: last.kind === 'system' ? '系统' : last.senderName,
-                };
-            }
-            return {
-                feeds: { ...s.feeds, [groupId]: feed },
-                loading: { ...s.loading, [groupId]: false },
-                loaded: { ...s.loaded, [groupId]: true },
-                summaries,
-            };
-        });
-    },
-    handleSystemMessage: (message) => {
-        const [command, ...data] = message.data;
-        switch (command) {
-            case 'message': {
-                const [groupId, message] = data;
-                const groups = useSession.getState().groups;
-                if (groupId === 'All') {
-                    for (const group of groups) { get().localSystem(group.groupId, message); }
-                } else if (groups.some(g => g.groupId === groupId)) {
-                    get().localSystem(groupId, message);
-                }
-                return;
-            }
-            case 'title': {
-                const [groupId, title] = data;
-                const state = useSession.getState()
-                state.updateGroup(groupId, { groupName: title });
-                state.learnGroup(groupId, title);
-                get().localSystem(groupId, title);
-                return;
-            }
-            case 'notice': {
-                const [level, title, message] = data;
-                toast[level as keyof typeof toast](title, message);
-                return;
-            }
-            case 'onlineUsers': {
-                const onlineUsers = data[0];
-                useSession.setState({ onlineUsers });
-                return;
-            }
-            case 'publicGroups': {
-                const publicGroups = JSON.parse(data[0]) as { groupId: string; groupName: string; groupAvatar: string; }[];
-                useSession.getState().upsertGroups(publicGroups.map((g) => ({ groupId: g.groupId, groupName: g.groupName, avatar: g.groupAvatar })));
-                return;
-            }
-        }
-    },
-    handleFileMessage: (message) => {
-    },
-
-
-    handleUserMessage: (message) => {
+export const useChat = create<ChatState>((set, get) => {
+    const handleMessage = (message: ServerUserMessage | ServerFileMessage): void => {
         const selfId = currentUser().userId;
         const record = toRecord(message, selfId);
 
@@ -324,10 +243,14 @@ export const useChat = create<ChatState>((set, get) => ({
 
         // ── 回显对账：这条广播是不是「我刚发的那条」？ ──
         // 先按 echo 精确匹配；服务端没回传 echo 时，退化成按内容匹配本地占位气泡。
-        let pendingEntry = record.echo ? get().pending[record.echo] : undefined;
+        // 文件是独立消息，不能消耗发送文本/图片时的本地占位记录。
+        if ((get().feeds[record.groupId] ?? []).some((item) => item.id === record.id)) return;
+        let pendingEntry = record.kind === 'user' && record.self && record.echo
+            ? get().pending[record.echo] : undefined;
+        if (pendingEntry?.groupId !== record.groupId) pendingEntry = undefined;
         let pendingEcho = record.echo;
 
-        if (!pendingEntry && record.self) {
+        if (!pendingEntry && !record.echo && record.self && record.kind === 'user') {
             const fallback = findPendingByContent(get(), record);
             if (fallback) {
                 pendingEntry = fallback.entry;
@@ -416,156 +339,237 @@ export const useChat = create<ChatState>((set, get) => ({
         if (!isActive && !record.self) {
             if (prefs.notify) {
                 const groupName = useSession.getState().knownGroups.get(record.groupId)?.groupName ?? record.groupId;
-                notifyDesktop(`${record.senderName} · ${groupName}`, summarize(record.text || '[图片]', 80),);
+                notifyDesktop(`${record.senderName} · ${groupName}`, messagePreview(record, 80),);
             }
             if (prefs.soundOnMessage) {
                 playBeep();
             }
         }
-    },
+    };
 
-    localSystem: (groupId, text) => {
-        const record: SystemRecord = { id: uid('sys'), groupId, time: Date.now(), text };
-        set((s) => {
-            const feed = s.feeds[groupId] ?? [];
-            const time = monotonic(feed, record.time);
-            return {
-                feeds: { ...s.feeds, [groupId]: [...feed, { kind: 'system', ...record, time }] },
+    return {
+        feeds: {},
+        loading: {},
+        loaded: {},
+        unread: {},
+        summaries: {},
+        unreadAnchor: {},
+        pending: {},
+        quotes: {},
+
+        ensureLoaded: async (groupId) => {
+            if (get().loaded[groupId] || get().loading[groupId]) return;
+            set((s) => ({ loading: { ...s.loading, [groupId]: true } }));
+
+            // 旧版 HTML 快照先迁移成结构化消息（只做一次）
+            const items = await historyStore.load(groupId);
+
+            set((s) => {
+                // 关键：与读盘期间已经到达的实时消息合并，而不是直接覆盖
+                const feed = mergeFeed(items, s.feeds[groupId] ?? []);
+                const summaries = { ...s.summaries };
+                const last = feed.at(-1);
+                if (last) {
+                    summaries[groupId] = {
+                        text: summarizeItem(last),
+                        time: last.time,
+                        senderName: last.kind === 'system' ? '系统' : last.senderName,
+                    };
+                }
+                return {
+                    feeds: { ...s.feeds, [groupId]: feed },
+                    loading: { ...s.loading, [groupId]: false },
+                    loaded: { ...s.loaded, [groupId]: true },
+                    summaries,
+                };
+            });
+        },
+        handleSystemMessage: (message) => {
+            const [command, ...data] = message.data;
+            switch (command) {
+                case 'message': {
+                    const [groupId, message] = data;
+                    const groups = useSession.getState().groups;
+                    if (groupId === 'All') {
+                        for (const group of groups) { get().localSystem(group.groupId, message); }
+                    } else if (groups.some(g => g.groupId === groupId)) {
+                        get().localSystem(groupId, message);
+                    }
+                    return;
+                }
+                case 'title': {
+                    const [groupId, title] = data;
+                    const state = useSession.getState()
+                    state.updateGroup(groupId, { groupName: title });
+                    state.learnGroup(groupId, title);
+                    get().localSystem(groupId, title);
+                    return;
+                }
+                case 'notice': {
+                    const [level, title, message] = data;
+                    toast[level as keyof typeof toast](title, message);
+                    return;
+                }
+                case 'onlineUsers': {
+                    const onlineUsers = data[0];
+                    useSession.setState({ onlineUsers });
+                    return;
+                }
+                case 'publicGroups': {
+                    const publicGroups = JSON.parse(data[0]) as { groupId: string; groupName: string; groupAvatar: string; }[];
+                    useSession.getState().upsertGroups(publicGroups.map((g) => ({ groupId: g.groupId, groupName: g.groupName, avatar: g.groupAvatar })));
+                    return;
+                }
+            }
+        },
+        handleFileMessage: handleMessage,
+        handleUserMessage: handleMessage,
+
+
+
+        localSystem: (groupId, text) => {
+            const record: SystemRecord = { id: uid('sys'), groupId, time: Date.now(), text };
+            set((s) => {
+                const feed = s.feeds[groupId] ?? [];
+                const time = monotonic(feed, record.time);
+                return {
+                    feeds: { ...s.feeds, [groupId]: [...feed, { kind: 'system', ...record, time }] },
+                    summaries: {
+                        ...s.summaries,
+                        [groupId]: { text: summarize(text), time, senderName: '系统' },
+                    },
+                };
+            });
+            void historyStore.append({ kind: 'system', ...record });
+        },
+
+        send: (text, images, at, reply, authToken) => {
+            const user = currentUser();
+            const group = currentGroup();
+            const echo = uid('echo');
+            const localId = uid('local');
+
+            const record: UserFeedItem = {
+                kind: 'user',
+                id: localId,
+                groupId: group.groupId,
+                senderId: user.userId,
+                senderName: user.userName,
+                avatar: user.avatar,
+                permission: user.permission,
+                text,
+                images,
+                at,
+                reply,
+                time: Date.now(),
+                self: true,
+                status: 'sending',
+                echo,
+            };
+
+            const time = monotonic(get().feeds[group.groupId], record.time);
+            const stamped: UserFeedItem = { ...record, time };
+
+            set((s) => ({
+                feeds: { ...s.feeds, [group.groupId]: [...(s.feeds[group.groupId] ?? []), stamped] },
                 summaries: {
                     ...s.summaries,
-                    [groupId]: { text: summarize(text), time, senderName: '系统' },
+                    [group.groupId]: {
+                        text: summarizeItem(stamped),
+                        time,
+                        senderName: user.userName,
+                    },
                 },
+                pending: { ...s.pending, [echo]: { groupId: group.groupId, localId } },
+            }));
+
+            void historyStore.append(stamped);
+
+            const payload: ClientUserMessage = {
+                type: 'user',
+                text,
+                images,
+                at,
+                reply,
+                senderId: user.userId,
+                senderName: user.userName,
+                avatar: user.avatar,
+                groupId: group.groupId,
+                groupName: group.groupName,
+                groupAvatar: group.avatar,
+                permission: user.permission,
+                echo,
+                authToken: authToken,
             };
-        });
-        void historyStore.append({ kind: 'system', ...record });
-    },
 
-    send: (text, images, at, reply, authToken) => {
-        const user = currentUser();
-        const group = currentGroup();
-        const echo = uid('echo');
-        const localId = uid('local');
+            transport?.send(payload, localId, group.groupId);
+        },
 
-        const record: UserFeedItem = {
-            kind: 'user',
-            id: localId,
-            groupId: group.groupId,
-            senderId: user.userId,
-            senderName: user.userName,
-            avatar: user.avatar,
-            permission: user.permission,
-            text,
-            images,
-            at,
-            reply,
-            time: Date.now(),
-            self: true,
-            status: 'sending',
-            echo,
-        };
+        markRead: (groupId) =>
+            set((s) => ({
+                unread: { ...s.unread, [groupId]: 0 },
+                unreadAnchor: { ...s.unreadAnchor, [groupId]: null },
+            })),
 
-        const time = monotonic(get().feeds[group.groupId], record.time);
-        const stamped: UserFeedItem = { ...record, time };
-
-        set((s) => ({
-            feeds: { ...s.feeds, [group.groupId]: [...(s.feeds[group.groupId] ?? []), stamped] },
-            summaries: {
-                ...s.summaries,
-                [group.groupId]: {
-                    text: summarizeItem(stamped),
-                    time,
-                    senderName: user.userName,
+        removeMessage: async (groupId, messageId) => {
+            set((s) => ({
+                feeds: {
+                    ...s.feeds,
+                    [groupId]: (s.feeds[groupId] ?? []).filter((m) => m.id !== messageId),
                 },
-            },
-            pending: { ...s.pending, [echo]: { groupId: group.groupId, localId } },
-        }));
+            }));
+            await historyStore.remove(groupId, messageId);
+        },
 
-        void historyStore.append(stamped);
+        clearGroup: async (groupId) => {
+            set((s) => ({
+                feeds: { ...s.feeds, [groupId]: [] },
+                summaries: { ...s.summaries, [groupId]: { text: '', time: 0, senderName: '' } },
+                unread: { ...s.unread, [groupId]: 0 },
+                unreadAnchor: { ...s.unreadAnchor, [groupId]: null },
+            }));
+            await historyStore.clear(groupId);
+        },
 
-        const payload: ClientUserMessage = {
-            type: 'user',
-            text,
-            images,
-            at,
-            reply,
-            senderId: user.userId,
-            senderName: user.userName,
-            avatar: user.avatar,
-            groupId: group.groupId,
-            groupName: group.groupName,
-            groupAvatar: group.avatar,
-            permission: user.permission,
-            echo,
-            authToken: authToken,
-        };
+        clearAll: async () => {
+            set({ feeds: {}, summaries: {}, unread: {}, unreadAnchor: {}, quotes: {} });
+            await historyStore.clearAll();
+        },
 
-        transport?.send(payload, localId, group.groupId);
-    },
+        ensureQuote: async (messageId) => {
+            if (!messageId) return;
+            const cached = get().quotes[messageId];
+            if (cached !== undefined) return;
 
-    markRead: (groupId) =>
-        set((s) => ({
-            unread: { ...s.unread, [groupId]: 0 },
-            unreadAnchor: { ...s.unreadAnchor, [groupId]: null },
-        })),
+            // 先看本地历史里有没有，避免无谓的请求
+            const local = Object.values(get().feeds)
+                .flat()
+                .find((item): item is UserFeedItem => item.kind !== 'system' && item.id === messageId);
+            if (local) {
+                set((s) => ({
+                    quotes: {
+                        ...s.quotes,
+                        [messageId]: { name: local.senderName, text: messagePreview(local, 120) },
+                    },
+                }));
+                return;
+            }
 
-    removeMessage: async (groupId, messageId) => {
-        set((s) => ({
-            feeds: {
-                ...s.feeds,
-                [groupId]: (s.feeds[groupId] ?? []).filter((m) => m.id !== messageId),
-            },
-        }));
-        await historyStore.remove(groupId, messageId);
-    },
-
-    clearGroup: async (groupId) => {
-        set((s) => ({
-            feeds: { ...s.feeds, [groupId]: [] },
-            summaries: { ...s.summaries, [groupId]: { text: '', time: 0, senderName: '' } },
-            unread: { ...s.unread, [groupId]: 0 },
-            unreadAnchor: { ...s.unreadAnchor, [groupId]: null },
-        }));
-        await historyStore.clear(groupId);
-    },
-
-    clearAll: async () => {
-        set({ feeds: {}, summaries: {}, unread: {}, unreadAnchor: {}, quotes: {} });
-        await historyStore.clearAll();
-    },
-
-    ensureQuote: async (messageId) => {
-        if (!messageId) return;
-        const cached = get().quotes[messageId];
-        if (cached !== undefined) return;
-
-        // 先看本地历史里有没有，避免无谓的请求
-        const local = Object.values(get().feeds)
-            .flat()
-            .find((item): item is UserFeedItem => item.kind === 'user' && item.id === messageId);
-        if (local) {
+            const fetched = await transport?.fetchMessage(messageId);
             set((s) => ({
                 quotes: {
                     ...s.quotes,
-                    [messageId]: { name: local.senderName, text: summarize(local.text || '[图片]', 120) },
+                    [messageId]: fetched
+                        ? {
+                            name: fetched.senderName || fetched.senderId,
+                            text: messagePreview(fetched, 120),
+                        }
+                        : null, // null 表示「确实查不到」
                 },
             }));
-            return;
-        }
-
-        const fetched = await transport?.fetchMessage(messageId);
-        set((s) => ({
-            quotes: {
-                ...s.quotes,
-                [messageId]: fetched
-                    ? {
-                        name: fetched.senderName || fetched.senderId,
-                        text: summarize(fetched.text || '[图片]', 120),
-                    }
-                    : null, // null 表示「确实查不到」
-            },
-        }));
-    },
-}));
+        },
+    };
+});
 
 /* ------------------------------ 传输层注入 ------------------------------ */
 

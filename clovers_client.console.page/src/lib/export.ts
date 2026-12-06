@@ -2,6 +2,7 @@
 import type { FeedItem, GroupInfo } from '@/types/protocol';
 import { formatDateTime } from './format';
 import { resolveUserName } from '@/store/session';
+import { fileLabel, fileName } from './message';
 
 export function feedToMarkdown(group: GroupInfo, items: FeedItem[]): string {
     const lines: string[] = [
@@ -22,7 +23,7 @@ export function feedToMarkdown(group: GroupInfo, items: FeedItem[]): string {
                 return;
             case 'file':
                 lines.push(`### ${item.senderName} · ${formatDateTime(item.time)}`);
-                lines.push('', `> 文件链接：${item.url.split('/').pop()}`);
+                lines.push('', `[${fileLabel(item.mime)}：${fileName(item.url).replace(/[[\]\\]/g, '\\$&')}](<${item.url.replace(/[\r\n]/g, '').replace(/</g, '%3C').replace(/>/g, '%3E')}>)`);
                 lines.push('', `> 文件类型：${item.mime}`);
                 lines.push('');
                 return;

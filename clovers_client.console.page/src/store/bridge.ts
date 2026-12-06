@@ -59,6 +59,8 @@ export function startApp(): void {
             for (const message of messages) {
                 if (message.type === 'system') {
                     useChat.getState().handleSystemMessage(message);
+                } else if (message.type === 'file') {
+                    useChat.getState().handleFileMessage(message);
                 } else {
                     useChat.getState().handleUserMessage(message);
                 }

@@ -4,6 +4,7 @@ import type { FeedItem } from '@/types/protocol';
 import { Avatar } from '@/components/ui/Avatar';
 import { IconButton } from '@/components/ui/IconButton';
 import { Markdown } from './Markdown';
+import { FileMessage } from './FileMessage';
 import { cn } from '@/lib/cn';
 import { formatTime } from '@/lib/format';
 import { useSession, resolveUserName } from '@/store/session';
@@ -12,7 +13,7 @@ import { copyText } from '@/lib/download';
 import { toast } from '@/store/ui';
 import { PERMISSION_LABEL } from '@/types/protocol';
 
-export type UserFeedItem = Extract<FeedItem, { kind: 'user' }>;
+export type UserFeedItem = Extract<FeedItem, { kind: 'user' | 'file' }>;
 
 interface MessageItemProps {
     item: UserFeedItem;
@@ -44,7 +45,8 @@ export const MessageItem = memo(function MessageItem({
     const currentUserId = useSession((s) => s.currentUserId);
 
     // @提及 列表里空字符串是旧协议里「@BOT」的约定
-    const mentions = item.at.map((id) => ({ id, name: id === '' ? 'BOT' : resolveUserName(id) }));
+    const mentions = item.kind === 'user'
+        ? item.at.map((id) => ({ id, name: id === '' ? 'BOT' : resolveUserName(id) })) : [];
 
     const openMenu = (x: number, y: number) => openContextMenu({ x, y, messageId: item.id });
 
@@ -71,7 +73,7 @@ export const MessageItem = memo(function MessageItem({
                 )}
             </div>
 
-            <div className={cn('flex min-w-0 max-w-[min(72ch,82%)] flex-col', item.self ? 'items-end' : 'items-start',)}>
+            <div className={cn('flex min-w-0 max-w-[calc(100%-46px)] sm:max-w-[min(72ch,82%)] flex-col', item.self ? 'items-end' : 'items-start',)}>
                 {!compact && (
                     <div className="mb-1 flex items-center gap-2 px-0.5 text-xs">
                         <span className="font-medium text-fg">{item.senderName}</span>
@@ -109,7 +111,7 @@ export const MessageItem = memo(function MessageItem({
                         }}
                     >
                         {/* 回复引用 */}
-                        {item.reply && (
+                        {item.kind === 'user' && item.reply && (
                             <button
                                 type="button"
                                 onClick={() => onJumpTo(item.reply!)}
@@ -145,38 +147,42 @@ export const MessageItem = memo(function MessageItem({
                             </div>
                         )}
 
-                        {item.text.trim() && <Markdown text={item.text} />}
+                        {item.kind === 'file' ? <FileMessage key={item.url} item={item} /> : (
+                            <>
+                                {item.text.trim() && <Markdown text={item.text} />}
 
-                        {item.images.length > 0 && (
-                            <div
-                                className={cn(
-                                    'mt-1.5 grid gap-1.5',
-                                    item.images.length === 1 ? 'grid-cols-1' : 'grid-cols-2',
-                                )}
-                            >
-                                {item.images.map((url, index) => (
-                                    <button
-                                        key={`${url}-${index}`}
-                                        type="button"
-                                        onClick={() => openLightbox(item.images, index)}
-                                        className="group/img overflow-hidden rounded-[var(--r-xs)] border border-black/10"
+                                {item.images.length > 0 && (
+                                    <div
+                                        className={cn(
+                                            'mt-1.5 grid gap-1.5',
+                                            item.images.length === 1 ? 'grid-cols-1' : 'grid-cols-2',
+                                        )}
                                     >
-                                        <img
-                                            src={url}
-                                            alt="聊天图片"
-                                            loading="lazy"
-                                            className="max-h-64 w-full object-cover transition-transform duration-[var(--dur-slow)] group-hover/img:scale-[1.03]"
-                                        />
-                                    </button>
-                                ))}
-                            </div>
+                                        {item.images.map((url, index) => (
+                                            <button
+                                                key={`${url}-${index}`}
+                                                type="button"
+                                                onClick={() => openLightbox(item.images, index)}
+                                                className="group/img overflow-hidden rounded-[var(--r-xs)] border border-black/10"
+                                            >
+                                                <img
+                                                    src={url}
+                                                    alt="聊天图片"
+                                                    loading="lazy"
+                                                    className="max-h-64 w-full object-cover transition-transform duration-[var(--dur-slow)] group-hover/img:scale-[1.03]"
+                                                />
+                                            </button>
+                                        ))}
+                                    </div>
+                                )}
+                            </>
                         )}
                     </div>
 
                     {/* 悬浮快捷操作 */}
                     <div
                         className={cn(
-                            'flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity duration-[var(--dur-fast)]',
+                            'absolute bottom-full right-0 z-10 mb-1 flex shrink-0 items-center gap-0.5 rounded-[var(--r-xs)] bg-surface shadow-sm sm:static sm:mb-0 sm:bg-transparent sm:shadow-none opacity-0 transition-opacity duration-[var(--dur-fast)]',
                             'group-hover/msg:opacity-100 focus-within:opacity-100',
                         )}
                     >
@@ -188,10 +194,10 @@ export const MessageItem = memo(function MessageItem({
                         />
                         <IconButton
                             size="sm"
-                            tip="复制文本"
+                            tip={item.kind === 'file' ? '复制文件链接' : '复制文本'}
                             icon={<Check size={14} />}
                             onClick={async () => {
-                                const ok = await copyText(item.text);
+                                const ok = await copyText(item.kind === 'file' ? item.url : item.text);
                                 if (ok) toast.success('已复制到剪贴板');
                                 else toast.error('复制失败');
                             }}

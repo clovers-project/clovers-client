@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { ArrowDown, MessageSquareDashed, Search } from 'lucide-react';
 import type { FeedItem } from '@/types/protocol';
-import { MessageItem, type UserFeedItem } from './MessageItem';
+import { MessageItem } from './MessageItem';
+import { messagePreview } from '@/lib/message';
 import { useAutoScroll } from '@/hooks/useAutoScroll';
 import { clearHighlights, focusMatch, highlightMatches } from '@/lib/searchHighlight';
 import { formatDayLabel, isSameDay } from '@/lib/format';
@@ -60,10 +61,10 @@ export function MessageList({ groupId }: { groupId: string }) {
     const replyPreview = useMemo(() => {
         const map = new Map<string, { name: string; text: string }>();
         items.forEach((item) => {
-            if (item.kind === 'user') {
+            if (item.kind !== 'system') {
                 map.set(item.id, {
                     name: item.senderName,
-                    text: item.text.slice(0, 120) || (item.images.length ? '[图片]' : ''),
+                    text: messagePreview(item, 120),
                 });
             }
         });
@@ -132,16 +133,17 @@ export function MessageList({ groupId }: { groupId: string }) {
                                     <SystemLine item={item} />
                                 ) : (
                                     <MessageItem
-                                        item={item as UserFeedItem}
+                                        item={item}
                                         compact={
                                             !showDay &&
                                             !!previous &&
-                                            previous.kind === 'user' &&
+                                            previous.kind !== 'system' &&
+                                            previous.self === item.self &&
                                             previous.senderId === item.senderId &&
                                             item.time - previous.time < COMPACT_WINDOW
                                         }
                                         repliedPreview={
-                                            item.reply ? (replyPreview.get(item.reply) ?? null) : null
+                                            item.kind === 'user' && item.reply ? (replyPreview.get(item.reply) ?? null) : null
                                         }
                                         onJumpTo={jumpTo}
                                     />

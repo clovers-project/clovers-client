@@ -18,6 +18,24 @@ export function downloadText(filename: string, text: string, mime = 'text/plain;
     downloadBlob(filename, new Blob([text], { type: mime }));
 }
 
+/** 同源直接下载；跨域先转 Blob，避免 download 属性被浏览器忽略而跳走。 */
+export async function downloadFile(url: string, filename: string): Promise<void> {
+    const target = new URL(url, window.location.href);
+    if (!['http:', 'https:', 'blob:'].includes(target.protocol)) throw new Error('无效的文件链接');
+    if (target.origin !== window.location.origin) {
+        const response = await fetch(target.href);
+        if (!response.ok) throw new Error(`下载失败：${response.status}`);
+        downloadBlob(filename, await response.blob());
+        return;
+    }
+    const link = document.createElement('a');
+    link.href = target.href;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+}
+
 export async function copyText(text: string): Promise<boolean> {
     try {
         if (navigator.clipboard?.writeText) {

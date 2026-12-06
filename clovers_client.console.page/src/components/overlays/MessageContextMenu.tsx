@@ -56,8 +56,10 @@ export function MessageContextMenu() {
         ? feeds[groupIdOfMessage]?.find((m) => m.id === contextMenu.messageId)
         : undefined;
 
-    if (!item || item.kind !== 'user') return null;
+    if (!item || item.kind === 'system') return null;
 
+    const text = item.kind === 'file' ? item.url : item.text;
+    const images = item.kind === 'user' ? item.images : item.mime === 'image' ? [item.url] : [];
     const actions = [
         {
             label: '回复',
@@ -74,20 +76,20 @@ export function MessageContextMenu() {
             run: () => addMention(item.senderId),
         },
         {
-            label: '复制文本',
+            label: item.kind === 'file' ? '复制文件链接' : '复制文本',
             icon: <Copy size={14} />,
-            hidden: !item.text.trim(),
+            hidden: !text.trim(),
             run: async () => {
-                const ok = await copyText(item.text);
+                const ok = await copyText(text);
                 if (ok) toast.success('已复制到剪贴板');
                 else toast.error('复制失败');
             },
         },
         {
-            label: `查看图片 (${item.images.length})`,
+            label: `查看图片 (${images.length})`,
             icon: <Images size={14} />,
-            hidden: item.images.length === 0,
-            run: () => openLightbox(item.images, 0),
+            hidden: images.length === 0,
+            run: () => openLightbox(images, 0),
         },
         {
             label: '删除这条消息',

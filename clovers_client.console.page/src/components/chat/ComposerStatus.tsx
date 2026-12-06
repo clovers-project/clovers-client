@@ -3,7 +3,7 @@ import { AtSign, Reply, X } from 'lucide-react';
 import { useUi } from '@/store/ui';
 import { useChat } from '@/store/chat';
 import { resolveUserName } from '@/store/session';
-import { summarize } from '@/lib/format';
+import { messagePreview } from '@/lib/message';
 
 /** 输入框上方的「回复 / @提及 / @BOT」状态条 */
 export function ComposerStatus({ groupId }: { groupId: string }) {
@@ -17,7 +17,7 @@ export function ComposerStatus({ groupId }: { groupId: string }) {
 
     if (!replyTo && mentions.length === 0 && !atBot) return null;
 
-    const replied = feed?.find((item) => item.id === replyTo && item.kind === 'user');
+    const replied = feed?.find((item) => item.id === replyTo && item.kind !== 'system');
 
     return (
         <div className="flex flex-wrap items-center gap-1.5 px-1 pb-2">
@@ -28,9 +28,9 @@ export function ComposerStatus({ groupId }: { groupId: string }) {
                     onClose={() => setReplyTo(null)}
                     title="取消回复"
                 >
-                    回复 {replied?.kind === 'user' ? replied.senderName : '未知用户'}：
-                    {replied?.kind === 'user'
-                        ? summarize(replied.text || '[图片]', 24)
+                    回复 {replied && replied.kind !== 'system' ? replied.senderName : '未知用户'}：
+                    {replied && replied.kind !== 'system'
+                        ? messagePreview(replied, 24)
                         : '原消息已删除'}
                 </Chip>
             )}
