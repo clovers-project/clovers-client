@@ -7,7 +7,7 @@ import { fileName } from '@/lib/message';
 import { toast } from '@/store/ui';
 import { cn } from '@/lib/cn';
 import { ChatImage } from './ChatImage';
-import { Markdown } from './Markdown';
+import { TextFileContent } from './TextFileContent';
 
 let activeMedia: HTMLMediaElement | null = null;
 
@@ -157,7 +157,7 @@ function TextPreview({ url }: { url: string }) {
             <LoaderCircle size={18} className="animate-spin-slow" /> 正在加载文本…
         </div>
     );
-    return text ? <Markdown text={text} /> : <p className="py-8 text-center text-sm text-muted">文件内容为空</p>;
+    return text ? <TextFileContent url={url} text={text} /> : <p className="py-8 text-center text-sm text-muted">文件内容为空</p>;
 }
 
 function ImagePreview({ url }: { url: string }) {

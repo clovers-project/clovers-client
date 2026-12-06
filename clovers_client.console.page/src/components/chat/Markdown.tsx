@@ -111,7 +111,7 @@ const escapeHtml = (value: string) =>
 
 const renderer = new marked.Renderer();
 
-renderer.code = ({ text, lang }: { text: string; lang?: string }) => {
+function renderCode(text: string, lang?: string) {
     const language = resolveLanguage(lang);
     let highlighted: string;
     try {
@@ -125,7 +125,9 @@ renderer.code = ({ text, lang }: { text: string; lang?: string }) => {
         `<button type="button" class="code-copy" data-copy>复制</button></div>` +
         `<pre class="code-block" data-lang="${escapeHtml(label)}"><code class="hljs">${highlighted}</code></pre>`
     );
-};
+}
+
+renderer.code = ({ text, lang }: { text: string; lang?: string }) => renderCode(text, lang);
 
 renderer.link = ({ href, title, text }: { href: string; title?: string | null; text: string }) =>
     `<a href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer"${title ? ` title="${escapeHtml(title)}"` : ''}>${text}</a>`;
@@ -133,18 +135,19 @@ renderer.link = ({ href, title, text }: { href: string; title?: string | null; t
 marked.setOptions({ gfm: true, breaks: true });
 marked.use({ renderer });
 
-/** 把 @提及 前缀渲染得醒目一些（保持纯文本，因为 @ 后面是用户ID） */
-export function Markdown({ text, className }: { text: string; className?: string }) {
+/** codeLanguage 指定时将全文作为代码，避免文件内容中的 Markdown 标记被解析。 */
+export function Markdown({ text, className, codeLanguage }: { text: string; className?: string; codeLanguage?: string }) {
     const ref = useRef<HTMLDivElement>(null);
 
     const html = useMemo(() => {
         try {
+            if (codeLanguage !== undefined) return renderCode(text, codeLanguage);
             return marked.parse(text, { async: false }) as string;
         } catch (err) {
             console.error('[markdown] 渲染失败', err);
             return escapeHtml(text).replace(/\n/g, '<br/>');
         }
-    }, [text]);
+    }, [text, codeLanguage]);
 
     // 代码复制：委托到容器上，一个监听管所有代码块
     useEffect(() => {
