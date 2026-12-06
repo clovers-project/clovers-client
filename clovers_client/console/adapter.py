@@ -170,7 +170,7 @@ def build_file_message(
     return {
         "type": "file",
         "mime": mime,
-        "file": flle_to_url(message, client),
+        "url": flle_to_url(message, client),
         "senderId": client.bot_nickname,
         "senderName": client.bot_nickname,
         "avatar": client.bot_avatar,

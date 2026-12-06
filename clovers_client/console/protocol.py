@@ -33,7 +33,7 @@ class ChatMessage(BaseMessage, GroupInfo, SenderInfo):
 class FileMessage(BaseMessage, GroupInfo, SenderInfo):
     type: Literal["file"]
     mime: str
-    file: str
+    url: str
 
 
 class ConsoleMessage(BaseMessage):

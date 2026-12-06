@@ -47,6 +47,20 @@ export interface ServerUserMessage {
     echo?: string;
 }
 
+export interface ServerFileMessage {
+    type: 'file';
+    mime: "text" | "image" | "audio" | "video" | "application";
+    url: string;
+    senderId: string;
+    senderName: string;
+    avatar: string;
+    groupId: string;
+    groupName: string;
+    groupAvatar: string;
+    permission: Permission;
+    messageId?: string;
+    echo?: string;
+}
 
 export type ConsoleMessageData = string[];
 
