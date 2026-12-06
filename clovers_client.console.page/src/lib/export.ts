@@ -16,23 +16,31 @@ export function feedToMarkdown(group: GroupInfo, items: FeedItem[]): string {
     ];
 
     items.forEach((item) => {
-        if (item.kind === 'system') {
-            lines.push(`*（系统）${item.text}*`, '');
-            return;
+        switch (item.kind) {
+            case 'system':
+                lines.push(`*（系统）${item.text}*`, '');
+                return;
+            case 'file':
+                lines.push(`### ${item.senderName} · ${formatDateTime(item.time)}`);
+                lines.push('', `> 文件链接：${item.url.split('/').pop()}`);
+                lines.push('', `> 文件类型：${item.mime}`);
+                lines.push('');
+                return;
+            case 'user':
+                const mentions = item.at
+                    .map((id) => `@${id === '' ? 'BOT' : resolveUserName(id)}`)
+                    .join(' ');
+                lines.push(`### ${item.senderName} · ${formatDateTime(item.time)}`);
+                if (mentions) lines.push('', `> 提及：${mentions}`);
+                if (item.reply) lines.push('', `> 回复消息 ID：\`${item.reply}\``);
+                if (item.text.trim()) lines.push('', item.text.trim());
+                if (item.images.length > 0) {
+                    lines.push('', ...item.images.map((url) => `![图片](${url})`));
+                }
+                lines.push('');
+                return;
         }
-        const mentions = item.at
-            .map((id) => `@${id === '' ? 'BOT' : resolveUserName(id)}`)
-            .join(' ');
-        lines.push(`### ${item.senderName} · ${formatDateTime(item.time)}`);
-        if (mentions) lines.push('', `> 提及：${mentions}`);
-        if (item.reply) lines.push('', `> 回复消息 ID：\`${item.reply}\``);
-        if (item.text.trim()) lines.push('', item.text.trim());
-        if (item.images.length > 0) {
-            lines.push('', ...item.images.map((url) => `![图片](${url})`));
-        }
-        lines.push('');
     });
-
     return lines.join('\n');
 }
 

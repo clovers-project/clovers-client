@@ -29,6 +29,7 @@ import type {
     GroupInfo,
     ServerSystemMessage,
     ServerUserMessage,
+    ServerFileMessage,
     SystemRecord,
 } from '@/types/protocol';
 import { historyStore } from '@/services/history';
@@ -58,7 +59,7 @@ interface PendingEntry {
     settled?: boolean;
 }
 
-type UserFeedItem = Extract<FeedItem, { kind: 'user' }>;
+type UserFeedItem = Extract<FeedItem, { kind: 'user' | 'file' }>;
 
 interface ChatState {
     feeds: Record<string, FeedItem[]>;
@@ -77,6 +78,7 @@ interface ChatState {
     /** 处理一条来自服务端的消息 */
     handleSystemMessage: (message: ServerSystemMessage) => void;
     handleUserMessage: (message: ServerUserMessage) => void;
+    handleFileMessage: (message: ServerFileMessage) => void;
     localSystem: (groupId: string, text: string) => void;
     send: (text: string, images: string[], at: string[], reply: string | null, authToken?: string) => void;
     markRead: (groupId: string) => void;
@@ -88,24 +90,43 @@ interface ChatState {
 }
 
 /** 把服务端用户消息转成本地记录 */
-function toRecord(message: ServerUserMessage, selfId: string): UserFeedItem {
-    return {
-        kind: 'user',
-        id: message.messageId ?? uid('msg'),
-        groupId: message.groupId,
-        senderId: message.senderId,
-        senderName: message.senderName || message.senderId,
-        avatar: message.avatar ?? '',
-        permission: message.permission ?? 'Member',
-        text: message.text ?? '',
-        images: Array.isArray(message.images) ? message.images : [],
-        at: Array.isArray(message.at) ? message.at : [],
-        reply: message.reply ?? null,
-        time: Date.now(),
-        self: message.senderId === selfId,
-        status: 'sent',
-        echo: message.echo,
-    };
+function toRecord(message: ServerUserMessage | ServerFileMessage, selfId: string): UserFeedItem {
+    switch (message.type) {
+        case 'user':
+            return {
+                kind: 'user',
+                id: message.messageId ?? uid('msg'),
+                groupId: message.groupId,
+                senderId: message.senderId,
+                senderName: message.senderName || message.senderId,
+                avatar: message.avatar ?? '',
+                permission: message.permission ?? 'Member',
+                text: message.text ?? '',
+                images: Array.isArray(message.images) ? message.images : [],
+                at: Array.isArray(message.at) ? message.at : [],
+                reply: message.reply ?? null,
+                time: Date.now(),
+                self: message.senderId === selfId,
+                status: 'sent',
+                echo: message.echo,
+            };
+        case 'file':
+            return {
+                kind: 'file',
+                id: message.messageId ?? uid('msg'),
+                groupId: message.groupId,
+                senderId: message.senderId,
+                senderName: message.senderName || message.senderId,
+                avatar: message.avatar ?? '',
+                mime: message.mime,
+                url: message.url,
+                time: Date.now(),
+                self: message.senderId === selfId,
+                status: 'sent',
+                echo: message.echo,
+            }
+    }
+
 }
 
 /** 保证同一会话内时间戳单调递增，避免「先发的排后面」 */
@@ -166,50 +187,26 @@ function mergeFeed(persisted: FeedItem[], live: FeedItem[]): FeedItem[] {
 }
 
 function summarizeItem(item: FeedItem): string {
-    return item.kind === 'system'
-        ? summarize(item.text)
-        : summarize(item.text || (item.images.length ? '[图片]' : ''));
+    switch (item.kind) {
+        case 'system':
+            return summarize(item.text)
+        case 'user':
+            return summarize(item.text || (item.images.length ? '[图片]' : ''));
+        case 'file':
+            return `[文件](${item.url})`
+    }
 }
-
-/**
- * 「内容指纹」：服务端不支持 echo 时用来认领本地占位气泡。
- * 只比对影响展示的字段，顺序无关的（@列表）先排序再拼。
- */
-function contentKey(item: {
-    text: string;
-    images: string[];
-    at: string[];
-    reply: string | null;
-}): string {
-    return [item.text, [...item.images].sort().join(','), [...item.at].sort().join(','), item.reply ?? ''].join(
-        '\u0000',
-    );
-}
-
-/**
- * 服务端没有把 echo 带回来时的兜底匹配。
- *
- * 为什么需要它：老后端只是把消息原样广播，没有 echo 就无法区分
- * 「这是我刚发的那条」和「另一台设备恰好发了同样内容」。
- *
- * 做法：在同一个会话里找**内容完全相同**、且仍在 `pending` 里的本地占位气泡，
- * 取最早的一条认领。这样连续发两条一样的消息也能按先后顺序一一对上，
- * 而不会合并成一条。
- */
 function findPendingByContent(
     state: ChatState,
     record: UserFeedItem,
 ): { entry: PendingEntry; echo: string } | null {
-    const key = contentKey(record);
     const candidates: { entry: PendingEntry; echo: string; time: number }[] = [];
-
     for (const [echo, entry] of Object.entries(state.pending)) {
         if (entry.groupId !== record.groupId) continue;
         const local = (state.feeds[entry.groupId] ?? []).find(
             (item): item is UserFeedItem => item.kind === 'user' && item.id === entry.localId,
         );
         if (!local) continue;
-        if (contentKey(local) !== key) continue;
         candidates.push({ entry, echo, time: local.time });
     }
 
@@ -233,7 +230,6 @@ export const useChat = create<ChatState>((set, get) => ({
         set((s) => ({ loading: { ...s.loading, [groupId]: true } }));
 
         // 旧版 HTML 快照先迁移成结构化消息（只做一次）
-        const migrated = await historyStore.migrateLegacy(groupId);
         const items = await historyStore.load(groupId);
 
         set((s) => {
@@ -255,13 +251,6 @@ export const useChat = create<ChatState>((set, get) => ({
                 summaries,
             };
         });
-
-        if (migrated > 0) {
-            toast.info(
-                `已迁移 ${migrated} 条旧版聊天记录`,
-                '旧记录的原始排版无法完全还原，但内容都已保留',
-            );
-        }
     },
     handleSystemMessage: (message) => {
         const [command, ...data] = message.data;
@@ -300,6 +289,10 @@ export const useChat = create<ChatState>((set, get) => ({
                 return;
             }
         }
+    },
+    handleFileMessage: (message) => {
+        const selfId = currentUser().userId;
+        const record = toRecord(message, selfId);
     },
 
 
@@ -581,7 +574,7 @@ interface ChatTransport {
     /** 发送；返回 false 表示当前离线、消息进了队列 */
     send: (payload: ClientUserMessage, localId: string, groupId: string) => boolean;
     /** 按 ID 查一条消息，用于补全引用内容 */
-    fetchMessage: (messageId: string) => Promise<ServerUserMessage | null>;
+    fetchMessage: (messageId: string) => Promise<ServerUserMessage | ServerFileMessage | null>;
 }
 
 let transport: ChatTransport | null = null;

@@ -70,7 +70,7 @@ export interface ServerSystemMessage {
     messageId?: string;
 }
 
-export type ServerMessage = ServerUserMessage | ServerSystemMessage;
+export type ServerMessage = ServerUserMessage | ServerFileMessage | ServerSystemMessage;
 
 /* ------------------------------ 客户端 -> 服务端 ------------------------------ */
 
@@ -118,6 +118,20 @@ export interface ChatRecord {
     echo?: string;
 }
 
+export interface FileRecord {
+    id: string;
+    groupId: string;
+    senderId: string;
+    senderName: string;
+    avatar: string;
+    mime: "text" | "image" | "audio" | "video" | "application";
+    url: string;
+    time: number;
+    self: boolean;
+    status: MessageStatus;
+    echo?: string;
+}
+
 export interface SystemRecord {
     id: string;
     groupId: string;
@@ -125,6 +139,6 @@ export interface SystemRecord {
     text: string;
 }
 
-export type FeedItem = | ({ kind: 'user' } & ChatRecord) | ({ kind: 'system' } & SystemRecord);
+export type FeedItem = | ({ kind: 'user' } & ChatRecord) | ({ kind: 'system' } & SystemRecord) | ({ kind: 'file' } & FileRecord);
 
 export type ConnectionState = 'connecting' | 'online' | 'offline';

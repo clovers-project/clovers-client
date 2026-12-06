@@ -26,10 +26,16 @@ export function startApp(): void {
     const lastMessageId = useSession.getState().lastMessageId;
     client = new CloversClient({
         onMessage: (message) => {
-            if (message.type === 'system') {
-                useChat.getState().handleSystemMessage(message);
-            } else {
-                useChat.getState().handleUserMessage(message);
+            switch (message.type) {
+                case 'system':
+                    useChat.getState().handleSystemMessage(message);
+                    break;
+                case 'user':
+                    useChat.getState().handleUserMessage(message);
+                    break;
+                case 'file':
+                    useChat.getState().handleFileMessage(message);
+                    break;
             }
             const messageId = message.messageId
             if (messageId && messageId.startsWith('broadcast_')) {

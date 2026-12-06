@@ -15,6 +15,7 @@ import type {
     ConnectionState,
     ServerMessage,
     ServerUserMessage,
+    ServerFileMessage,
 } from '@/types/protocol';
 import { fileMd5 } from '@/lib/md5';
 
@@ -183,7 +184,7 @@ export class CloversClient {
      * 用途：本地历史里没有这条消息时（比如换了设备、或引用的是很久以前的消息），
      * 仍然能把引用卡片的内容补全。
      */
-    async fetchMessage(messageId: string): Promise<ServerUserMessage | null> {
+    async fetchMessage(messageId: string): Promise<ServerUserMessage | ServerFileMessage | null> {
         if (!messageId) return null;
         try {
             const res = await fetch(`${this.messageMessageUrl}/${encodeURIComponent(messageId)}`);
