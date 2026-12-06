@@ -124,6 +124,7 @@ export interface FileRecord {
     senderId: string;
     senderName: string;
     avatar: string;
+    permission: Permission;
     mime: "text" | "image" | "audio" | "video" | "application";
     url: string;
     time: number;

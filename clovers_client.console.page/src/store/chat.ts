@@ -118,6 +118,7 @@ function toRecord(message: ServerUserMessage | ServerFileMessage, selfId: string
                 senderId: message.senderId,
                 senderName: message.senderName || message.senderId,
                 avatar: message.avatar ?? '',
+                permission: message.permission ?? 'Member',
                 mime: message.mime,
                 url: message.url,
                 time: Date.now(),
@@ -291,8 +292,6 @@ export const useChat = create<ChatState>((set, get) => ({
         }
     },
     handleFileMessage: (message) => {
-        const selfId = currentUser().userId;
-        const record = toRecord(message, selfId);
     },
 
 
