@@ -8,7 +8,7 @@ from clovers_client.console import Client
 from clovers_client.event import PermissionLiteral
 from clovers_client.result import OverallResult, SegmentedResult
 from clovers_client.result import FileLike, SequenceMessage, SegmentedMessage, GroupMessage, PrivateMessage
-from .utils import md5, upload, image_url, detect_suffix
+from .utils import md5, upload, image_url, detect_mime
 from typing import Any
 from collections.abc import Callable, Coroutine
 from .protocol import MessageEvent, ConsoleMessage, ChatMessage, FileMessage, Message
@@ -121,56 +121,14 @@ async def send_list(message: SequenceMessage, recv: MessageEvent, send: SendMeth
 
 
 @ADAPTER.send_method("voice")
-def send_voice(message: FileLike, recv: MessageEvent, send: SendMethod, client: Client):
-    return send(build_file_message(message, "audio", recv, client))
-
-
 @ADAPTER.send_method("video")
-def send_video(message: FileLike, recv: MessageEvent, send: SendMethod, client: Client):
-    return send(build_file_message(message, "video", recv, client))
-
-
 @ADAPTER.send_method("file")
 async def send_file(message: FileLike, recv: MessageEvent, send: SendMethod, client: Client):
-    await send(build_file_message(message, "application", recv, client))
-
-
-def flle_to_url(message: FileLike, client: Client):
-    match message:
-        case str():
-            if message.startswith("http"):
-                return message
-            file = Path(message)
-            file_data = file.read_bytes()
-            suffix = file.suffix
-        case Path():
-            file_data = message.read_bytes()
-            suffix = message.suffix
-        case bytes():
-            file_data = message
-            suffix = detect_suffix(file_data)
-        case BytesIO():
-            file_data = message.getvalue()
-            suffix = detect_suffix(file_data)
-        case _:
-            raise TypeError("file message must be FileLike")
-    folder = client.stores_dir / "file"
-    file_name = f"{md5(file_data)}.{suffix}"
-    file_path = folder / file_name
-    file_path.write_bytes(file_data)
-    return f"/download/file/{file_name}"
-
-
-def build_file_message(
-    message: FileLike,
-    mime: str,
-    recv: MessageEvent,
-    client: Client,
-) -> FileMessage:
-    return {
+    mime, url = resolve_file(message, client)
+    data: FileMessage = {
         "type": "file",
         "mime": mime,
-        "url": flle_to_url(message, client),
+        "url": url,
         "senderId": client.bot_nickname,
         "senderName": client.bot_nickname,
         "avatar": client.bot_avatar,
@@ -179,6 +137,34 @@ def build_file_message(
         "groupAvatar": recv["groupAvatar"],
         "permission": "Member",
     }
+    await send(data)
+
+
+def resolve_file(message: FileLike, client: Client):
+    match message:
+        case str():
+            if message.startswith("http"):
+                return "application", message
+            file = Path(message)
+            file_data = file.read_bytes()
+        case Path():
+            file_data = message.read_bytes()
+        case bytes():
+            file_data = message
+        case BytesIO():
+            file_data = message.getvalue()
+        case _:
+            raise TypeError("file message must be FileLike")
+    folder = client.stores_dir / "file"
+    mime = detect_mime(file_data)
+    try:
+        mimetype, suffix = mime.split("/")
+    except ValueError:
+        mimetype, suffix = "application", "bin"
+    file_name = f"{md5(file_data)}.{suffix}"
+    file_path = folder / file_name
+    file_path.write_bytes(file_data)
+    return mimetype, f"/download/file/{file_name}"
 
 
 async def send_result(result: OverallResult | SegmentedResult, recv: MessageEvent, send: SendMethod, client: Client):

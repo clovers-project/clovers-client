@@ -32,9 +32,9 @@ def image_url(path: Path, url: str):
     return f"data:image/png;base64,{ b64encode(data).decode()}" if data else None
 
 
-def detect_suffix(data: bytes) -> str:
+def detect_mime(data: bytes) -> str:
     try:
-        result = puremagic.from_string(data)
+        result = puremagic.from_string(data, mime=True)
         return result
     except puremagic.PureError:
-        return "bin"
+        return "application/bin"
