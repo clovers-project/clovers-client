@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Download, FileText, LoaderCircle, Pause, Play, Video, Volume2 } from 'lucide-react';
+import { Download, FileQuestion, FileText, LoaderCircle, Play, Video, Volume2 } from 'lucide-react';
 import type { FileRecord } from '@/types/protocol';
 import { Modal } from '@/components/ui/Modal';
 import { downloadFile } from '@/lib/download';
 import { fileName } from '@/lib/message';
-import { useUi, toast } from '@/store/ui';
+import { toast } from '@/store/ui';
 import { cn } from '@/lib/cn';
+import { ChatImage } from './ChatImage';
+import { Markdown } from './Markdown';
 
-// 语音与视频共用播放所有权，开始播放下一条时暂停上一条。
 let activeMedia: HTMLMediaElement | null = null;
 
 function useMedia<T extends HTMLMediaElement>() {
@@ -24,7 +25,8 @@ function useMedia<T extends HTMLMediaElement>() {
         if (activeMedia && activeMedia !== media) activeMedia.pause();
         activeMedia = media;
     };
-    return { ref, onPlay };
+    const attach = useCallback((element: T | null) => { ref.current = element; }, []);
+    return { ref: attach, onPlay };
 }
 
 function mediaTime(value: number): string {
@@ -33,14 +35,17 @@ function mediaTime(value: number): string {
     return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 }
 
-function DownloadButton({ url, name, compact = false }: { url: string; name: string; compact?: boolean }) {
+/** 与预览入口独立，点击此按钮只触发下载。 */
+function DownloadButton({ url, name, label = false }: { url: string; name: string; label?: boolean }) {
     const [busy, setBusy] = useState(false);
     return (
         <button
             type="button"
             disabled={busy}
             aria-label={`下载文件：${name}`}
-            onClick={async () => {
+            title="下载文件"
+            onClick={async (event) => {
+                event.stopPropagation();
                 setBusy(true);
                 try {
                     await downloadFile(url, name);
@@ -50,179 +55,169 @@ function DownloadButton({ url, name, compact = false }: { url: string; name: str
                     setBusy(false);
                 }
             }}
-            className={cn(
-                'flex min-w-0 max-w-full items-center gap-3 rounded-[var(--r-xs)] text-left transition-opacity hover:opacity-75 disabled:opacity-50',
-                compact ? 'text-xs' : 'w-64 py-1',
-            )}
+            className="inline-flex shrink-0 items-center justify-center gap-2 rounded-[var(--r-xs)] p-2 text-sm transition-colors hover:bg-current/10 disabled:opacity-50"
         >
-            {compact ? null : (
-                <span className="flex size-10 shrink-0 items-center justify-center rounded-[var(--r-xs)] bg-current/10">
-                    <FileText size={22} />
-                </span>
-            )}
-            <span className="min-w-0 flex-1">
-                <span className="block truncate font-medium" title={name}>{name}</span>
-                {!compact && <span className="mt-1 block text-[11px] opacity-65">{busy ? '下载中…' : '点击下载文件'}</span>}
-            </span>
-            {busy ? <LoaderCircle size={16} className="shrink-0 animate-spin-slow" /> : <Download size={16} className="shrink-0" />}
+            {busy ? <LoaderCircle size={16} className="animate-spin-slow" /> : <Download size={16} />}
+            {label && <span>{busy ? '下载中…' : '下载文件'}</span>}
         </button>
     );
 }
 
-function AudioMessage({ url }: { url: string }) {
-    const { ref, onPlay } = useMedia<HTMLAudioElement>();
-    const [playing, setPlaying] = useState(false);
-    const [loading, setLoading] = useState(false);
-    const [failed, setFailed] = useState(false);
+function AudioThumbnail({ url, onPreview }: { url: string; onPreview: () => void }) {
     const [duration, setDuration] = useState(NaN);
-    const [elapsed, setElapsed] = useState(0);
+    return (
+        <button type="button" aria-label="预览语音" onClick={onPreview}
+            className="flex w-56 min-w-0 max-w-full items-center gap-3 py-1 text-left transition-opacity hover:opacity-75">
+            <audio src={url} preload="metadata" onLoadedMetadata={(event) => setDuration(event.currentTarget.duration)} />
+            <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-current/10">
+                <Volume2 size={20} />
+            </span>
+            <span className="min-w-0 flex-1">
+                <span className="flex h-5 items-center gap-1" aria-hidden="true">
+                    {[8, 14, 20, 12, 18, 10, 16, 8].map((height, index) => (
+                        <span key={index} className="w-0.5 rounded-full bg-current" style={{ height }} />
+                    ))}
+                </span>
+                <span className="mt-1 block text-[11px] opacity-65">点击播放语音</span>
+            </span>
+            <span className="shrink-0 text-xs tabular-nums">{mediaTime(duration)}</span>
+        </button>
+    );
+}
 
-    const toggle = async () => {
-        const audio = ref.current;
-        if (!audio) return;
-        if (!audio.paused) {
-            audio.pause();
-            setLoading(false);
-            return;
-        }
-        if (loading) return;
-        if (failed) audio.load();
-        setFailed(false);
-        setLoading(true);
-        try {
-            await audio.play();
-        } catch (error) {
-            // 切换会话或暂停时中断 play() 不属于文件损坏。
-            if (!(error instanceof DOMException && error.name === 'AbortError')) setFailed(true);
-        } finally {
-            setLoading(false);
-        }
+function VideoThumbnail({ url, onPreview }: { url: string; onPreview: () => void }) {
+    const [duration, setDuration] = useState(NaN);
+    return (
+        <button type="button" aria-label={`预览视频：${fileName(url)}`} onClick={onPreview}
+            className="group/video relative block aspect-video w-72 min-w-0 max-w-full overflow-hidden rounded-[var(--r-xs)] bg-black text-white">
+            <Video size={42} className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 text-white/25" />
+            <video src={url} preload="metadata" muted playsInline aria-hidden="true"
+                onLoadedMetadata={(event) => setDuration(event.currentTarget.duration)}
+                className="pointer-events-none absolute inset-0 size-full object-cover" />
+            <span className="absolute inset-0 bg-black/20 transition-colors group-hover/video:bg-black/35" />
+            <span className="absolute left-1/2 top-1/2 flex size-12 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-white/40 bg-black/40">
+                <Play size={23} className="ml-0.5" />
+            </span>
+            <span className="absolute inset-x-0 bottom-0 flex items-center justify-between gap-3 bg-gradient-to-t from-black/75 to-transparent px-3 pb-2 pt-6 text-xs">
+                <span>点击预览视频</span>
+                {Number.isFinite(duration) && <span className="tabular-nums">{mediaTime(duration)}</span>}
+            </span>
+        </button>
+    );
+}
+
+function MediaPreview({ url, video }: { url: string; video: boolean }) {
+    const { ref, onPlay } = useMedia<HTMLMediaElement>();
+    const [failed, setFailed] = useState(false);
+    const props = {
+        src: url,
+        controls: true,
+        autoPlay: true,
+        onPlay,
+        onError: () => setFailed(true),
     };
-
     return (
-        <div className="w-56 max-w-full">
-            <audio
-                ref={ref}
-                src={url}
-                preload="metadata"
-                onLoadedMetadata={(e) => setDuration(e.currentTarget.duration)}
-                onDurationChange={(e) => setDuration(e.currentTarget.duration)}
-                onTimeUpdate={(e) => setElapsed(e.currentTarget.currentTime)}
-                onPlay={() => { onPlay(); setPlaying(true); }}
-                onPause={() => setPlaying(false)}
-                onEnded={() => { setPlaying(false); setElapsed(0); }}
-                onWaiting={() => setLoading(true)}
-                onPlaying={() => setLoading(false)}
-                onError={() => { setFailed(true); setPlaying(false); setLoading(false); }}
-            />
-            <button
-                type="button"
-                aria-label={failed ? '语音加载失败，点击重试' : playing ? '暂停语音' : '播放语音'}
-                aria-pressed={playing}
-                aria-busy={loading}
-                onClick={() => void toggle()}
-                className="flex w-full items-center gap-3 py-1 text-left transition-opacity hover:opacity-75"
-            >
-                <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-current/10">
-                    {loading ? <LoaderCircle size={19} className="animate-spin-slow" /> : playing ? <Pause size={19} /> : <Play size={19} />}
-                </span>
-                <span className="min-w-0 flex-1">
-                    <span className="flex h-5 items-center gap-1" aria-hidden="true">
-                        <Volume2 size={16} className="mr-1 shrink-0" />
-                        {[8, 14, 20, 12, 18, 10, 16, 8].map((height, index) => (
-                            <span
-                                key={index}
-                                className={cn('voice-bar w-0.5 rounded-full bg-current', playing && !loading && 'is-playing')}
-                                style={{ height, animationDelay: `${index * 90}ms` }}
-                            />
-                        ))}
-                    </span>
-                    <span className="mt-1 block text-[11px] opacity-65" role="status">
-                        {failed ? '加载失败，点击重试' : loading ? '加载中…' : playing ? '正在播放' : elapsed > 0 ? '点击继续播放' : '语音消息'}
-                    </span>
-                </span>
-                <span className="shrink-0 text-xs tabular-nums">{mediaTime(playing || elapsed > 0 ? elapsed : duration)}</span>
-            </button>
+        <div className={cn(!video && 'py-4')}>
+            {video ? (
+                <video {...props} ref={ref} playsInline
+                    className="max-h-[65dvh] w-full rounded-[var(--r-xs)] bg-black" />
+            ) : (
+                <audio {...props} ref={ref} className="w-full" />
+            )}
+            {failed && <p role="alert" className="mt-3 text-sm text-muted">加载失败或浏览器不支持此格式，可以下载后播放。</p>}
         </div>
     );
 }
 
-function VideoPlayer({ url }: { url: string }) {
-    const { ref, onPlay } = useMedia<HTMLVideoElement>();
+function TextPreview({ url }: { url: string }) {
+    const [text, setText] = useState<string | null>(null);
     const [failed, setFailed] = useState(false);
-    return (
-        <div>
-            <video
-                ref={ref}
-                src={url}
-                controls
-                autoPlay
-                playsInline
-                onPlay={onPlay}
-                onError={() => setFailed(true)}
-                className="max-h-[65dvh] w-full rounded-[var(--r-xs)] bg-black"
-            />
-            {failed && <p role="alert" className="mt-3 text-sm text-muted">视频加载失败或浏览器不支持此格式，可以下载后播放。</p>}
+    const [attempt, setAttempt] = useState(0);
+    useEffect(() => {
+        const controller = new AbortController();
+        setText(null);
+        setFailed(false);
+        void fetch(url, { signal: controller.signal })
+            .then((response) => {
+                if (!response.ok) throw new Error(`读取失败：${response.status}`);
+                return response.text();
+            })
+            .then((value) => { if (!controller.signal.aborted) setText(value); })
+            .catch(() => { if (!controller.signal.aborted) setFailed(true); });
+        return () => controller.abort();
+    }, [url, attempt]);
+    if (failed) return (
+        <div role="alert" className="flex flex-col items-center gap-3 py-8 text-sm text-muted">
+            <p>文本加载失败，可以重试或下载后查看。</p>
+            <button type="button" onClick={() => setAttempt((value) => value + 1)} className="rounded-[var(--r-xs)] border border-line px-3 py-1.5 hover:bg-hover">重试</button>
         </div>
+    );
+    if (text === null) return (
+        <div role="status" className="flex items-center justify-center gap-2 py-8 text-sm text-muted">
+            <LoaderCircle size={18} className="animate-spin-slow" /> 正在加载文本…
+        </div>
+    );
+    return text ? <Markdown text={text} /> : <p className="py-8 text-center text-sm text-muted">文件内容为空</p>;
+}
+
+function ImagePreview({ url }: { url: string }) {
+    const [failed, setFailed] = useState(false);
+    return failed ? <p role="alert" className="py-8 text-center text-sm text-muted">图片加载失败，可以下载后查看。</p> : (
+        <img src={url} alt="完整图片预览" onError={() => setFailed(true)} className="mx-auto max-h-[65dvh] max-w-full object-contain" />
     );
 }
 
-function VideoMessage({ url }: { url: string }) {
-    const [open, setOpen] = useState(false);
-    const [duration, setDuration] = useState(NaN);
-    const button = useRef<HTMLButtonElement>(null);
-    const name = fileName(url);
-    const close = useCallback(() => {
-        setOpen(false);
-        button.current?.focus({ preventScroll: true });
-    }, []);
-    return (
-        <>
-            <button
-                ref={button}
-                type="button"
-                aria-label={`预览视频：${name}`}
-                onClick={() => setOpen(true)}
-                className="group/video relative block aspect-video w-72 max-w-full overflow-hidden rounded-[var(--r-xs)] bg-black text-white"
-            >
-                <Video size={42} className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 text-white/25" />
-                <video
-                    src={url}
-                    preload="metadata"
-                    muted
-                    playsInline
-                    aria-hidden="true"
-                    onLoadedMetadata={(e) => setDuration(e.currentTarget.duration)}
-                    className="pointer-events-none absolute inset-0 size-full object-cover"
-                />
-                <span className="absolute inset-0 bg-black/20 transition-colors group-hover/video:bg-black/35" />
-                <span className="absolute left-1/2 top-1/2 flex size-12 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-white/40 bg-black/40">
-                    <Play size={23} className="ml-0.5" />
-                </span>
-                <span className="absolute inset-x-0 bottom-0 flex items-center justify-between gap-3 bg-gradient-to-t from-black/75 to-transparent px-3 pb-2 pt-6 text-xs">
-                    <span>点击预览视频</span>
-                    {Number.isFinite(duration) && <span className="tabular-nums">{mediaTime(duration)}</span>}
-                </span>
-            </button>
-            <Modal open={open} onClose={close} title={name} width="lg"
-                footer={<DownloadButton url={url} name={name} compact />}>
-                {open && <VideoPlayer url={url} />}
-            </Modal>
-        </>
-    );
+function FilePreview({ item }: { item: FileRecord }) {
+    switch (item.mime) {
+        case 'audio': return <MediaPreview url={item.url} video={false} />;
+        case 'video': return <MediaPreview url={item.url} video />;
+        case 'image': return <ImagePreview url={item.url} />;
+        case 'text': return <TextPreview url={item.url} />;
+        default: return (
+            <div className="flex flex-col items-center gap-3 py-8 text-center">
+                <FileQuestion size={40} className="text-subtle" />
+                <p className="text-sm font-medium">此类型文件无法预览</p>
+                <p className="text-sm text-muted">是否下载该文件？</p>
+            </div>
+        );
+    }
 }
 
 export function FileMessage({ item }: { item: FileRecord }) {
-    const openLightbox = useUi((s) => s.openLightbox);
+    const [open, setOpen] = useState(false);
+    const container = useRef<HTMLDivElement>(null);
+    const name = fileName(item.url);
+    const close = useCallback(() => {
+        setOpen(false);
+        container.current?.querySelector<HTMLButtonElement>('button')?.focus({ preventScroll: true });
+    }, []);
+    const preview = () => setOpen(true);
+    let thumbnail;
     switch (item.mime) {
-        case 'audio': return <AudioMessage url={item.url} />;
-        case 'video': return <VideoMessage url={item.url} />;
-        case 'image': return (
-            <button type="button" aria-label="查看图片" onClick={() => openLightbox([item.url], 0)}
-                className="block max-w-full overflow-hidden rounded-[var(--r-xs)]">
-                <img src={item.url} alt="聊天图片" loading="lazy" className="max-h-64 max-w-full object-contain" />
+        case 'audio': thumbnail = <AudioThumbnail url={item.url} onPreview={preview} />; break;
+        case 'video': thumbnail = <VideoThumbnail url={item.url} onPreview={preview} />; break;
+        case 'image': thumbnail = <ChatImage src={item.url} onPreview={preview} />; break;
+        default: thumbnail = (
+            <button type="button" aria-label={`预览文件：${name}`} onClick={preview}
+                className="flex w-56 min-w-0 max-w-full items-center gap-3 py-1 text-left transition-opacity hover:opacity-75">
+                <span className="flex size-10 shrink-0 items-center justify-center rounded-[var(--r-xs)] bg-current/10"><FileText size={22} /></span>
+                <span className="min-w-0 flex-1">
+                    <span className="block truncate font-medium" title={name}>{name}</span>
+                    <span className="mt-1 block text-[11px] opacity-65">点击预览文件</span>
+                </span>
             </button>
         );
-        default: return <DownloadButton url={item.url} name={fileName(item.url)} />;
     }
+    return (
+        <>
+            <div ref={container} className="flex min-w-0 max-w-full items-center gap-2">
+                {thumbnail}
+                <DownloadButton url={item.url} name={name} />
+            </div>
+            <Modal open={open} onClose={close} title={name} width="lg"
+                footer={<DownloadButton url={item.url} name={name} label />}>
+                {open && <FilePreview item={item} />}
+            </Modal>
+        </>
+    );
 }

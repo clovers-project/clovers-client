@@ -5,6 +5,7 @@ import { Avatar } from '@/components/ui/Avatar';
 import { IconButton } from '@/components/ui/IconButton';
 import { Markdown } from './Markdown';
 import { FileMessage } from './FileMessage';
+import { ChatImage } from './ChatImage';
 import { cn } from '@/lib/cn';
 import { formatTime } from '@/lib/format';
 import { useSession, resolveUserName } from '@/store/session';
@@ -154,24 +155,16 @@ export const MessageItem = memo(function MessageItem({
                                 {item.images.length > 0 && (
                                     <div
                                         className={cn(
-                                            'mt-1.5 grid gap-1.5',
+                                            'mt-1.5 grid items-start justify-items-start gap-1.5',
                                             item.images.length === 1 ? 'grid-cols-1' : 'grid-cols-2',
                                         )}
                                     >
                                         {item.images.map((url, index) => (
-                                            <button
+                                            <ChatImage
                                                 key={`${url}-${index}`}
-                                                type="button"
-                                                onClick={() => openLightbox(item.images, index)}
-                                                className="group/img overflow-hidden rounded-[var(--r-xs)] border border-black/10"
-                                            >
-                                                <img
-                                                    src={url}
-                                                    alt="聊天图片"
-                                                    loading="lazy"
-                                                    className="max-h-64 w-full object-cover transition-transform duration-[var(--dur-slow)] group-hover/img:scale-[1.03]"
-                                                />
-                                            </button>
+                                                src={url}
+                                                onPreview={() => openLightbox(item.images, index)}
+                                            />
                                         ))}
                                     </div>
                                 )}
