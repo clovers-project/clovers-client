@@ -13,3 +13,5 @@ __all__ = [
     "MergeForwardResult",
     "Config",
 ]
+
+__version__ = "0.3.9"
