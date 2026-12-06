@@ -37,4 +37,4 @@ def detect_suffix(data: bytes) -> str:
         result = puremagic.from_string(data)
         return result
     except puremagic.PureError:
-        return ".bin"
+        return "bin"

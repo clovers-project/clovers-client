@@ -11,7 +11,7 @@ from clovers_client.result import FileLike, SequenceMessage, SegmentedMessage, G
 from .utils import md5, upload, image_url, detect_suffix
 from typing import Any
 from collections.abc import Callable, Coroutine
-from .protocol import MessageEvent, ConsoleMessage, ChatMessage, Message
+from .protocol import MessageEvent, ConsoleMessage, ChatMessage, FileMessage, Message
 
 type SendMethod = Callable[[Message], Coroutine[Any, Any, None]]
 
@@ -32,9 +32,9 @@ async def send_at(message: str, recv: MessageEvent, send: SendMethod, client: Cl
         "text": "",
         "images": [],
         "at": [message],
-        "senderId": client.BOT_NICKNAME,
-        "senderName": client.BOT_NICKNAME,
-        "avatar": client.BOT_AVATAR_URL,
+        "senderId": client.bot_nickname,
+        "senderName": client.bot_nickname,
+        "avatar": client.bot_avatar,
         "groupId": recv["groupId"],
         "groupName": recv["groupName"],
         "groupAvatar": recv["groupAvatar"],
@@ -50,9 +50,9 @@ async def send_text(message: str, recv: MessageEvent, send: SendMethod, client: 
         "text": message,
         "images": [],
         "at": [],
-        "senderId": client.BOT_NICKNAME,
-        "senderName": client.BOT_NICKNAME,
-        "avatar": client.BOT_AVATAR_URL,
+        "senderId": client.bot_nickname,
+        "senderName": client.bot_nickname,
+        "avatar": client.bot_avatar,
         "groupId": recv["groupId"],
         "groupName": recv["groupName"],
         "groupAvatar": recv["groupAvatar"],
@@ -80,9 +80,9 @@ async def send_image(message: FileLike, recv: MessageEvent, send: SendMethod, cl
         "at": [],
         "text": "",
         "images": [message if isinstance(message, str) else upload(client.stores_dir, file2bytes(message))],
-        "senderId": client.BOT_NICKNAME,
-        "senderName": client.BOT_NICKNAME,
-        "avatar": client.BOT_AVATAR_URL,
+        "senderId": client.bot_nickname,
+        "senderName": client.bot_nickname,
+        "avatar": client.bot_avatar,
         "groupId": recv["groupId"],
         "groupName": recv["groupName"],
         "groupAvatar": recv["groupAvatar"],
@@ -109,9 +109,9 @@ async def send_list(message: SequenceMessage, recv: MessageEvent, send: SendMeth
         "text": "\n".join(text),
         "images": images,
         "at": at,
-        "senderId": client.BOT_NICKNAME,
-        "senderName": client.BOT_NICKNAME,
-        "avatar": client.BOT_AVATAR_URL,
+        "senderId": client.bot_nickname,
+        "senderName": client.bot_nickname,
+        "avatar": client.bot_avatar,
         "groupId": recv["groupId"],
         "groupName": recv["groupName"],
         "groupAvatar": recv["groupAvatar"],
@@ -122,35 +122,24 @@ async def send_list(message: SequenceMessage, recv: MessageEvent, send: SendMeth
 
 @ADAPTER.send_method("voice")
 def send_voice(message: FileLike, recv: MessageEvent, send: SendMethod, client: Client):
-    return send_file(message, recv, send, client)
+    return send(build_file_message(message, "audio", recv, client))
 
 
 @ADAPTER.send_method("video")
 def send_video(message: FileLike, recv: MessageEvent, send: SendMethod, client: Client):
-    return send_file(message, recv, send, client)
+    return send(build_file_message(message, "video", recv, client))
 
 
 @ADAPTER.send_method("file")
 async def send_file(message: FileLike, recv: MessageEvent, send: SendMethod, client: Client):
-    data: ChatMessage = {
-        "type": "user",
-        "text": "",
-        "images": [],
-        "at": [],
-        "senderId": client.BOT_NICKNAME,
-        "senderName": client.BOT_NICKNAME,
-        "avatar": client.BOT_AVATAR_URL,
-        "groupId": recv["groupId"],
-        "groupName": recv["groupName"],
-        "groupAvatar": recv["groupAvatar"],
-        "permission": "Member",
-    }
+    await send(build_file_message(message, "application", recv, client))
+
+
+def flle_to_url(message: FileLike, client: Client):
     match message:
         case str():
             if message.startswith("http"):
-                data["text"] = f"[下载文件]({message})"
-                await send(data)
-                return
+                return message
             file = Path(message)
             file_data = file.read_bytes()
             suffix = file.suffix
@@ -166,11 +155,30 @@ async def send_file(message: FileLike, recv: MessageEvent, send: SendMethod, cli
         case _:
             raise TypeError("file message must be FileLike")
     folder = client.stores_dir / "file"
-    file_name = f"{md5(file_data)}{suffix}"
+    file_name = f"{md5(file_data)}.{suffix}"
     file_path = folder / file_name
     file_path.write_bytes(file_data)
-    data["text"] = f"[下载文件](/download/file/{file_name})"
-    await send(data)
+    return f"/download/file/{file_name}"
+
+
+def build_file_message(
+    message: FileLike,
+    mime: str,
+    recv: MessageEvent,
+    client: Client,
+) -> FileMessage:
+    return {
+        "type": "file",
+        "mime": mime,
+        "file": flle_to_url(message, client),
+        "senderId": client.bot_nickname,
+        "senderName": client.bot_nickname,
+        "avatar": client.bot_avatar,
+        "groupId": recv["groupId"],
+        "groupName": recv["groupName"],
+        "groupAvatar": recv["groupAvatar"],
+        "permission": "Member",
+    }
 
 
 async def send_result(result: OverallResult | SegmentedResult, recv: MessageEvent, send: SendMethod, client: Client):
@@ -223,20 +231,20 @@ async def _(message: PrivateMessage, recv: MessageEvent, ws: WebSocket, client: 
         raise ValueError("私聊消息的目标只能是触发事件发送者自身")
     redirect: MessageEvent = {
         "groupId": "private",
-        "groupName": client.BOT_NICKNAME,
-        "groupAvatar": client.BOT_AVATAR_URL,
+        "groupName": client.bot_nickname,
+        "groupAvatar": client.bot_avatar,
     }  # type: ignore
     await send_result(result, redirect, partial(client.unicast, ws, recv), client)
 
 
 @ADAPTER.property_method("bot_nickname")
 async def _(client: Client) -> str:
-    return client.BOT_NICKNAME
+    return client.bot_nickname
 
 
 @ADAPTER.property_method("to_me")
 async def _(recv: MessageEvent, client: Client) -> bool:
-    return recv["to_me"] or (client.BOT_NICKNAME in recv["at"])
+    return recv["to_me"] or (client.bot_nickname in recv["at"])
 
 
 @ADAPTER.property_method("at")

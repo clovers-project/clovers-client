@@ -1,11 +1,3 @@
-/**
- * storage.ts —— localStorage 的类型化封装。
- *
- * 这里刻意保留旧版的键名（userId / groupId / userList / groupList / atbot），
- * 这样从旧版本升级上来的用户不会丢失身份与列表数据。
- * 新增的键统一带 `clovers.` 前缀。
- */
-
 export const KEYS = {
     userId: 'clovers.userId',
     groupId: 'clovers.groupId',

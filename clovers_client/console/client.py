@@ -34,8 +34,8 @@ class ConsoleClient(CloversCore):
         self.load_adapter(config.adapters, config.adapter_dirs)
         self.load_plugin(config.plugins, config.plugin_dirs)
         # inner
-        self.BOT_NICKNAME = config.BOT_NICKNAME
-        self.BOT_AVATAR_URL = config.BOT_AVATAR_URL
+        self.bot_nickname = config.BOT_NICKNAME
+        self.bot_avatar = config.BOT_AVATAR_URL
         # FastAPI
         self.host = config.host
         self.port = config.port
@@ -178,9 +178,9 @@ class ConsoleClient(CloversCore):
                         recv["permission"] = "Member"
                 if recv["at"]:
                     if recv["at"][-1] == "":
-                        recv["at"][-1] = self.BOT_NICKNAME
+                        recv["at"][-1] = self.bot_nickname
                         recv["to_me"] = True
-                    elif self.BOT_NICKNAME in recv["at"]:
+                    elif self.bot_nickname in recv["at"]:
                         recv["to_me"] = True
                     else:
                         recv["to_me"] = False
@@ -208,7 +208,7 @@ class ConsoleClient(CloversCore):
         text = recv["text"]
         message = "".join(f"@{at} " for at in recv["at"]) + text + "".join(f"[image]({image})" for image in recv["images"])
         logger.info(f"[{recv["senderId"]}][{recv["groupId"]}]: {message}")
-        if not recv["to_me"] and text.startswith(self.BOT_NICKNAME):
+        if not recv["to_me"] and text.startswith(self.bot_nickname):
             recv["to_me"] = True
         return text
 

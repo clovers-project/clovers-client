@@ -30,6 +30,12 @@ class ChatMessage(BaseMessage, GroupInfo, SenderInfo):
     authToken: NotRequired[str]
 
 
+class FileMessage(BaseMessage, GroupInfo, SenderInfo):
+    type: Literal["file"]
+    mime: str
+    file: str
+
+
 class ConsoleMessage(BaseMessage):
     type: Literal["system"]
     data: list[str]
@@ -43,7 +49,7 @@ class ConsoleMessage(BaseMessage):
     """
 
 
-type Message = ChatMessage | ConsoleMessage
+type Message = ChatMessage | FileMessage | ConsoleMessage
 
 
 class MessageEvent(ChatMessage):
