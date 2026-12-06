@@ -28,7 +28,7 @@ export default defineConfig({
     },
     build: {
         // 部署时把这里改回你的静态目录即可，例如：'../clovers_client/console/page'
-        outDir: 'dist',
+        outDir: '../clovers_client/console/page',
         emptyOutDir: true,
         chunkSizeWarningLimit: 900,
         rollupOptions: {
