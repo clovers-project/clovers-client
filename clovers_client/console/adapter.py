@@ -156,11 +156,7 @@ def resolve_file(message: FileLike, client: Client):
         case _:
             raise TypeError("file message must be FileLike")
     folder = client.stores_dir / "file"
-    mime = detect_mime(file_data)
-    try:
-        mimetype, suffix = mime.split("/")
-    except ValueError:
-        mimetype, suffix = "application", "bin"
+    mimetype, suffix = detect_mime(file_data)
     file_name = f"{md5(file_data)}.{suffix}"
     file_path = folder / file_name
     file_path.write_bytes(file_data)
