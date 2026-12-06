@@ -29,9 +29,9 @@ class OneBotV11Client(CloversCore):
         self.load_plugin(config.plugins, config.plugin_dirs)
         # inner
         self.message_id = id_generator()
-        self.BOT_NICKNAME = config.BOT_NICKNAME
-        self.SUPERUSERS = config.SUPERUSERS
-        self._length_bot_nickname = len(self.BOT_NICKNAME)
+        self.bot_nickname = config.BOT_NICKNAME
+        self.superusers = config.SUPERUSERS
+        self._length_bot_nickname = len(self.bot_nickname)
         # OneBot V11
         self.ws_url = config.ws_url
         self.ws_token = config.ws_token
@@ -70,9 +70,8 @@ class OneBotV11Client(CloversCore):
             recv["to_me"] = True
         else:
             logger.info(f"[{user_id}][{recv.get("group_id", "unknown")}]: {raw_message}")
-        if message.startswith(self.BOT_NICKNAME):
+        if not recv["to_me"] and message.startswith(self.bot_nickname):
             recv["to_me"] = True
-            return message[self._length_bot_nickname :].lstrip()
         return message
 
     async def run(self):

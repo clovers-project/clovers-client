@@ -209,7 +209,6 @@ class ConsoleClient(CloversCore):
         message = "".join(f"@{at} " for at in recv["at"]) + text + "".join(f"[image]({image})" for image in recv["images"])
         logger.info(f"[{recv["senderId"]}][{recv["groupId"]}]: {message}")
         if not recv["to_me"] and text.startswith(self.BOT_NICKNAME):
-            text = text.removeprefix(self.BOT_NICKNAME)
             recv["to_me"] = True
         return text
 

@@ -68,7 +68,7 @@ async def _(message: PrivateMessage, /, call: OneBotV11API, client: Client):
 
 @ADAPTER.send_method("merge_forward")
 async def _(message: MergeForwardMessage, /, call: OneBotV11API, recv: MessageEvent, client: Client):
-    messages = resultlist2nodelist(client.BOT_NICKNAME, recv["self_id"], message, client.format_file)
+    messages = resultlist2nodelist(client.bot_nickname, recv["self_id"], message, client.format_file)
     match recv["message_type"]:
         case "group":
             await call("send_group_forward_msg", {"group_id": recv["group_id"], "messages": messages})
@@ -78,7 +78,7 @@ async def _(message: MergeForwardMessage, /, call: OneBotV11API, recv: MessageEv
 
 @ADAPTER.property_method("bot_nickname")
 async def _(client: Client) -> str:
-    return client.BOT_NICKNAME
+    return client.bot_nickname
 
 
 @ADAPTER.property_method("to_me")
@@ -144,7 +144,7 @@ async def _(recv: MessageEvent) -> str | None:
 
 @ADAPTER.property_method("permission")
 async def _(recv: MessageEvent, client: Client) -> PermissionLiteral:
-    if str(recv["user_id"]) in client.SUPERUSERS:
+    if str(recv["user_id"]) in client.superusers:
         return 3
     if role := recv["sender"].get("role"):
         if role == "owner":
