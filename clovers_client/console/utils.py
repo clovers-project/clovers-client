@@ -2,6 +2,7 @@ import hashlib
 from base64 import b64encode
 from pathlib import Path
 import puremagic
+import chardet
 
 
 def md5(data: bytes):
@@ -38,4 +39,10 @@ def detect_mime(data: bytes) -> tuple[str, str]:
         mimetype, suffix = result.split("/")
         return mimetype, suffix
     except puremagic.PureError:
+        result = chardet.detect(data)
+        if result["encoding"] is None:
+            return "application", "bin"
+        else:
+            return "text", "plain"
+    except:
         return "application", "bin"

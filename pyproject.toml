@@ -16,6 +16,7 @@ console = [
     "websockets>=16.0",
     "uuid-utils>=1.1.0",
     "puremagic>=2.2.0",
+    "chardet>=7.6.0",
 ]
 onebot-v11 = ["websockets>=15.0.0"]
 

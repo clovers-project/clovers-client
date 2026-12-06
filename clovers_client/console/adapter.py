@@ -147,16 +147,21 @@ def resolve_file(message: FileLike, client: Client):
                 return "application", message
             file = Path(message)
             file_data = file.read_bytes()
+            mimetype, suffix = detect_mime(file_data)
+            suffix = file.suffix[1:]
         case Path():
             file_data = message.read_bytes()
+            mimetype, suffix = detect_mime(file_data)
+            suffix = message.suffix[1:]
         case bytes():
             file_data = message
+            mimetype, suffix = detect_mime(file_data)
         case BytesIO():
             file_data = message.getvalue()
+            mimetype, suffix = detect_mime(file_data)
         case _:
             raise TypeError("file message must be FileLike")
     folder = client.stores_dir / "file"
-    mimetype, suffix = detect_mime(file_data)
     file_name = f"{md5(file_data)}.{suffix}"
     file_path = folder / file_name
     file_path.write_bytes(file_data)
